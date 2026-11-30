@@ -21,8 +21,14 @@
   #when::-webkit-datetime-edit { padding: 0; }
   #when::-webkit-calendar-picker-indicator { opacity: .5; margin-left: .25rem; }
   form.open #when { opacity: 1; visibility: visible; }
-  #lock { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 1; }
-  #code { width: 6ch; padding-block: .75rem; text-align: center; font-size: 1.5rem; letter-spacing: .5em; padding-left: .5em; border-bottom: 1px solid var(--line); }
+  #lock { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5rem; background: var(--bg); z-index: 1; }
+  #lock svg { width: 22px; height: 22px; color: var(--dim); }
+  #code { width: 11rem; padding-block: .5rem; text-align: center; font-size: 1.5rem; letter-spacing: .6em; text-indent: .6em; border-bottom: 1px solid var(--line); }
+  #pad { display: grid; grid-template-columns: repeat(3, 4.5rem); gap: .5rem; margin-top: 1rem; }
+  #pad button { height: 4.5rem; border: 0; border-radius: 50%; background: none; color: var(--fg); font: inherit; font-size: 1.5rem; font-weight: 300; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #pad button:active { background: var(--line); }
+  @media (hover: hover) { #pad button:hover { background: var(--line); } }
+  #pad button[data-k=back] { font-size: 1.1rem; color: var(--dim); }
   #code.wrong { animation: shake .3s; }
   @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
   .locked main, .locked footer { display: none; }
@@ -43,7 +49,16 @@
 </head>
 <body>
 <div id="app" class="locked">
-<div id="lock"><input id="code" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="code"></div>
+<div id="lock">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+  <input id="code" type="password" inputmode="none" maxlength="4" autocomplete="off" aria-label="code">
+  <div id="pad">
+    <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+    <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+    <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+    <span></span><button data-k="0">0</button><button data-k="back" aria-label="delete">⌫</button>
+  </div>
+</div>
 <main>
   <form id="f" autocomplete="off">
     <input id="when" type="datetime-local" tabindex="-1">
@@ -208,12 +223,19 @@ let unlocked = false;
 try { unlocked = sessionStorage.getItem('log.unlocked') === '1'; } catch {}
 if (unlocked) unlock();
 else {
-  $('code').focus();
-  $('code').addEventListener('input', e => {
-    const v = e.target.value;
-    if (v.length < CODE.length) return;
-    if (v === CODE) { try { sessionStorage.setItem('log.unlocked', '1'); } catch {} unlock(); }
-    else { e.target.value = ''; e.target.classList.remove('wrong'); void e.target.offsetWidth; e.target.classList.add('wrong'); }
+  const code = $('code');
+  const check = () => {
+    if (code.value.length < CODE.length) return;
+    if (code.value === CODE) { try { sessionStorage.setItem('log.unlocked', '1'); } catch {} unlock(); }
+    else { code.value = ''; code.classList.remove('wrong'); void code.offsetWidth; code.classList.add('wrong'); }
+  };
+  code.focus();
+  code.addEventListener('input', check);   // physical keyboard
+  $('pad').addEventListener('click', e => {
+    const k = e.target.closest('button')?.dataset.k;
+    if (!k) return;
+    code.value = k === 'back' ? code.value.slice(0, -1) : (code.value + k).slice(0, CODE.length);
+    check();
   });
 }
 }
