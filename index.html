@@ -29,8 +29,8 @@
   #pad button:active { background: var(--line); }
   @media (hover: hover) { #pad button:hover { background: var(--line); } }
   #pad button[data-k=back] { font-size: 1.1rem; color: var(--dim); }
-  #code.wrong { animation: shake .3s; }
-  @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  #code.wrong { animation: shake .4s; }
+  @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
   .locked main, .locked footer { display: none; }
   .row { display: flex; gap: 1.25rem; }
   .hint { color: var(--dim); font-size: .8rem; cursor: pointer; user-select: none; padding: .5rem 0; }
@@ -224,16 +224,19 @@ try { unlocked = sessionStorage.getItem('log.unlocked') === '1'; } catch {}
 if (unlocked) unlock();
 else {
   const code = $('code');
+  let busy = false;   // true while a wrong code is shaking
   const check = () => {
     if (code.value.length < CODE.length) return;
-    if (code.value === CODE) { try { sessionStorage.setItem('log.unlocked', '1'); } catch {} unlock(); }
-    else { code.value = ''; code.classList.remove('wrong'); void code.offsetWidth; code.classList.add('wrong'); }
+    if (code.value === CODE) { try { sessionStorage.setItem('log.unlocked', '1'); } catch {} unlock(); return; }
+    busy = true; code.readOnly = true;
+    code.classList.remove('wrong'); void code.offsetWidth; code.classList.add('wrong');
+    setTimeout(() => { code.value = ''; code.classList.remove('wrong'); code.readOnly = false; busy = false; }, 450);
   };
   code.focus();
   code.addEventListener('input', check);   // physical keyboard
   $('pad').addEventListener('click', e => {
     const k = e.target.closest('button')?.dataset.k;
-    if (!k) return;
+    if (!k || busy) return;
     code.value = k === 'back' ? code.value.slice(0, -1) : (code.value + k).slice(0, CODE.length);
     check();
   });
