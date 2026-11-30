@@ -62,10 +62,10 @@
 <main>
   <form id="f" autocomplete="off">
     <input id="when" type="datetime-local" tabindex="-1">
-    <textarea id="thoughts" rows="1" placeholder="add entry"></textarea>
+    <textarea id="thoughts" rows="1" enterkeyhint="next" placeholder="add entry"></textarea>
     <div id="more">
-      <textarea id="context" rows="1" placeholder="context"></textarea>
-      <textarea id="action" rows="1" placeholder="what I'm doing about it"></textarea>
+      <textarea id="context" rows="1" enterkeyhint="next" placeholder="context"></textarea>
+      <textarea id="action" rows="1" enterkeyhint="done" placeholder="what I'm doing about it"></textarea>
       <div class="row">
         <span class="hint" id="save">save</span>
         <span class="hint edit-only" id="cancel">cancel</span>
@@ -168,8 +168,14 @@ $('cancel').addEventListener('click', clearForm);
 $('del').addEventListener('click', del);
 $('f').addEventListener('submit', e => e.preventDefault());
 $('f').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
-  if (e.key === 'Escape' && editing) clearForm();
+  if (e.key === 'Escape' && editing) { clearForm(); return; }
+  if (e.key !== 'Enter' || e.isComposing) return;
+  if (e.metaKey || e.ctrlKey) { e.preventDefault(); save(); return; }
+  if (e.shiftKey) return;   // Shift+Return still adds a new line
+  // Return moves to the next box; in the last box it saves
+  const next = { thoughts: 'context', context: 'action' }[e.target.id];
+  if (next) { e.preventDefault(); const t = $(next); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  else if (e.target.id === 'action') { e.preventDefault(); save(); }
 });
 
 // Google Sheet sync: push local changes, then take the sheet as the source of truth.
