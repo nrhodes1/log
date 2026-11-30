@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>log</title>
+<style>
+  :root { --fg: #111; --dim: #999; --line: #e5e5e5; --bg: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #eee; --dim: #666; --line: #222; --bg: #000; } }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 34rem; margin: 0 auto; padding: 12vh 16px 6rem; }
+  textarea, input { width: 100%; font: inherit; color: inherit; background: none; border: 0; outline: 0; resize: none; padding: 0; }
+  textarea::placeholder, input::placeholder { color: var(--dim); }
+  #thoughts { font-size: 1.25rem; min-height: 2em; }
+  #more { display: grid; gap: .5rem; margin-top: .75rem; overflow: hidden; max-height: 0; opacity: 0; transition: .25s; }
+  form.open #more { max-height: 20rem; opacity: 1; }
+  #when { color: var(--dim); font-size: .875rem; width: auto; }
+  .hint { color: var(--dim); font-size: .75rem; cursor: pointer; user-select: none; }
+  ol { list-style: none; padding: 0; margin-top: 4rem; }
+  li { padding: 1.25rem 0; border-top: 1px solid var(--line); }
+  li time { display: block; color: var(--dim); font-size: .75rem; margin-bottom: .25rem; }
+  li p { white-space: pre-wrap; }
+  li .sub { color: var(--dim); font-size: .9rem; margin-top: .25rem; }
+  li .sub b { font-weight: normal; opacity: .7; }
+  footer { position: fixed; bottom: 12px; right: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <form id="f" autocomplete="off">
+    <textarea id="thoughts" rows="1" placeholder="what's on your mind"></textarea>
+    <div id="more">
+      <textarea id="context" rows="1" placeholder="context"></textarea>
+      <textarea id="action" rows="1" placeholder="what I'm doing about it"></textarea>
+      <input id="when" type="datetime-local">
+      <span class="hint" id="save">save · ⌘↵</span>
+    </div>
+  </form>
+  <ol id="list"></ol>
+</main>
+<footer><span class="hint" id="sync"></span></footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const KEY = 'log.entries', URL_KEY = 'log.sheet';
+let entries = JSON.parse(localStorage.getItem(KEY) || '[]');
+let sheet = localStorage.getItem(URL_KEY) || '';
+
+const pad = n => String(n).padStart(2, '0');
+const localNow = (d = new Date()) =>
+  `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const persist = () => localStorage.setItem(KEY, JSON.stringify(entries));
+const esc = s => String(s || '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function render() {
+  const fmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  $('list').innerHTML = [...entries].sort((a, b) => b.when.localeCompare(a.when)).map(e => `
+    <li>
+      <time>${fmt.format(new Date(e.when))}${sheet && e.synced === false ? ' ·' : ''}</time>
+      <p>${esc(e.thoughts)}</p>
+      ${e.context ? `<p class="sub"><b>context</b> ${esc(e.context)}</p>` : ''}
+      ${e.action ? `<p class="sub"><b>doing</b> ${esc(e.action)}</p>` : ''}
+    </li>`).join('');
+  $('sync').textContent = sheet ? 'sheet' : 'local';
+}
+
+// grow textareas with content
+document.querySelectorAll('textarea').forEach(t => t.addEventListener('input', () => {
+  t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px';
+}));
+
+$('thoughts').addEventListener('input', e => {
+  const open = e.target.value.trim() !== '';
+  if (open && !$('f').classList.contains('open')) $('when').value = localNow();
+  $('f').classList.toggle('open', open);
+});
+
+function save() {
+  const thoughts = $('thoughts').value.trim();
+  if (!thoughts) return;
+  entries.push({
+    id: crypto.randomUUID(),
+    when: new Date($('when').value || Date.now()).toISOString(),
+    thoughts,
+    context: $('context').value.trim(),
+    action: $('action').value.trim(),
+    synced: false,
+  });
+  persist();
+  $('f').reset(); $('f').classList.remove('open');
+  document.querySelectorAll('textarea').forEach(t => t.style.height = '');
+  render(); sync();
+}
+$('save').addEventListener('click', save);
+$('f').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
+});
+
+// Google Sheet sync (optional): push unsynced entries, then pull everything.
+async function sync() {
+  if (!sheet) return;
+  try {
+    for (const e of entries.filter(e => e.synced === false)) {
+      const { synced, ...data } = e;
+      const r = await fetch(sheet, { method: 'POST', body: JSON.stringify(data) }); // text/plain: no CORS preflight
+      if ((await r.json()).ok) { e.synced = true; persist(); }
+    }
+    const remote = await (await fetch(sheet)).json();
+    if (!Array.isArray(remote)) throw new Error(remote.error || 'bad response');
+    const local = new Map(entries.map(e => [e.id, e]));
+    for (const r of remote) if (!local.has(r.id)) entries.push({ ...r, synced: true });
+    persist(); render();
+  } catch (err) {
+    $('sync').textContent = 'sheet (offline)';
+    console.warn(err);
+  }
+}
+
+$('sync').addEventListener('click', () => {
+  const u = prompt('Google Apps Script web app URL (blank = local only)', sheet);
+  if (u === null) return;
+  sheet = u.trim();
+  sheet ? localStorage.setItem(URL_KEY, sheet) : localStorage.removeItem(URL_KEY);
+  entries.forEach(e => { if (sheet && e.synced === undefined) e.synced = false; });
+  render(); sync();
+});
+
+render(); sync();
+$('thoughts').focus();
+</script>
+</body>
+</html>
