@@ -85,7 +85,7 @@ const $ = id => document.getElementById(id);
 const KEY = 'log.entries', DEL_KEY = 'log.deleted', URL_KEY = 'log.sheet';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-let entries = load(KEY, []);
+let entries = load(KEY, []).filter(e => e && e.id);
 let deleted = load(DEL_KEY, []);   // ids deleted locally, not yet removed from the sheet
 let sheet = SYNC ? load(URL_KEY, '') : '';
 let editing = null;
@@ -95,6 +95,12 @@ const pad = n => String(n).padStart(2, '0');
 const toLocal = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const esc = s => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2);
+// any date-ish value -> ISO string (sheet may send "Mon Nov 30 2026 08:19:00 GMT-0500 (...)")
+const isoOf = v => {
+  let d = new Date(v);
+  if (isNaN(d)) d = new Date(String(v).replace(/ \(.*\)$/, '').replace(/^\w{3} (\w{3}) (\d+) (\d{4}) ([\d:]+) GMT([+-]\d{2})(\d{2})$/, '$1 $2, $3 $4 GMT$5:$6'));
+  return isNaN(d) ? new Date(0).toISOString() : d.toISOString();
+};
 const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
 
 function render() {
@@ -203,7 +209,8 @@ async function sync() {
     if (!Array.isArray(remote)) throw new Error(remote.error || 'bad response');
     const pending = entries.filter(e => e.synced === false);   // edited while syncing
     const pendingIds = new Set(pending.map(e => e.id));
-    entries = [...remote.filter(r => !pendingIds.has(r.id) && !deleted.includes(r.id)).map(r => ({ ...r, synced: true })), ...pending];
+    const norm = r => ({ ...r, when: isoOf(r.when), thoughts: String(r.thoughts ?? ''), context: String(r.context ?? ''), action: String(r.action ?? ''), synced: true });
+    entries = [...remote.filter(r => !pendingIds.has(r.id) && !deleted.includes(r.id)).map(norm), ...pending];
     persist(); render();
   } catch (err) {
     $('sync').textContent = 'sheet (offline)';

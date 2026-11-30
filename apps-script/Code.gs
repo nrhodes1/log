@@ -25,12 +25,19 @@ function rowOf_(s, id) {
   return ids.indexOf(String(id)) + 1;
 }
 
+// Sheet dates fail `instanceof Date` in Apps Script, so duck-type them
+function iso_(v) {
+  if (v && typeof v.toISOString === 'function') return v.toISOString();
+  const d = new Date(v);
+  return isNaN(d) ? String(v) : d.toISOString();
+}
+
 function doGet(e) {
   if (e.parameter.key !== SECRET) return json_({ error: 'bad key' });
   const rows = sheet_().getDataRange().getValues().slice(1);
   return json_(rows.filter(r => r[0]).map(r => ({
     id: String(r[0]),
-    when: r[1] instanceof Date ? r[1].toISOString() : String(r[1]),
+    when: iso_(r[1]),
     thoughts: r[2], context: r[3], action: r[4],
   })));
 }
