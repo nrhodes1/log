@@ -142,6 +142,7 @@ function save() {
   };
   const e = editing && entries.find(e => e.id === editing);
   e ? Object.assign(e, data) : entries.push({ id: uid(), ...data });
+  document.activeElement?.blur();   // dismiss the phone keyboard
   persist(); clearForm(); sync();
 }
 
