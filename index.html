@@ -2,28 +2,35 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
 <title>log</title>
 <style>
-  :root { --fg: #111; --dim: #999; --line: #e5e5e5; --bg: #fff; }
-  @media (prefers-color-scheme: dark) { :root { --fg: #eee; --dim: #666; --line: #222; --bg: #000; } }
-  * { box-sizing: border-box; margin: 0; }
-  body { background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
-  main { max-width: 34rem; margin: 0 auto; padding: 12vh 16px 6rem; }
+  :root { color-scheme: light dark; --fg: light-dark(#111, #eee); --dim: light-dark(#999, #666); --line: light-dark(#e5e5e5, #222); --bg: light-dark(#fff, #000); }
+  :root[data-theme=light] { color-scheme: light; }
+  :root[data-theme=dark] { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; min-width: 0; }
+  body { background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; overflow-x: clip; }
+  main { max-width: 34rem; margin: 0 auto; padding-block: 12vh 6rem; padding-left: max(5vw, 16px, env(safe-area-inset-left, 0px)); padding-right: max(5vw, 16px, env(safe-area-inset-right, 0px)); }
   textarea, input { width: 100%; font: inherit; color: inherit; background: none; border: 0; outline: 0; resize: none; padding: 0; }
-  textarea::placeholder, input::placeholder { color: var(--dim); }
+  textarea::placeholder { color: var(--dim); }
   #thoughts { font-size: 1.25rem; min-height: 2em; }
   #more { display: grid; gap: .5rem; margin-top: .75rem; overflow: hidden; max-height: 0; opacity: 0; transition: .25s; }
   form.open #more { max-height: 20rem; opacity: 1; }
   #when { color: var(--dim); font-size: .875rem; width: auto; }
-  .hint { color: var(--dim); font-size: .75rem; cursor: pointer; user-select: none; }
+  .row { display: flex; gap: 1.25rem; }
+  .hint { color: var(--dim); font-size: .8rem; cursor: pointer; user-select: none; padding: .5rem 0; }
+  .hint:hover { color: var(--fg); }
+  form:not(.editing) .edit-only { display: none; }
+  #del.armed { color: #d33; }
   ol { list-style: none; padding: 0; margin-top: 4rem; }
-  li { padding: 1.25rem 0; border-top: 1px solid var(--line); }
-  li time { display: block; color: var(--dim); font-size: .75rem; margin-bottom: .25rem; }
-  li p { white-space: pre-wrap; }
+  li { padding: 1.25rem 0; border-top: 1px solid var(--line); cursor: pointer; transition: opacity .2s; }
+  li.editing { opacity: .3; }
+  li time { display: block; color: var(--dim); font-size: .8rem; margin-bottom: .25rem; }
+  li p { white-space: pre-wrap; overflow-wrap: anywhere; }
   li .sub { color: var(--dim); font-size: .9rem; margin-top: .25rem; }
   li .sub b { font-weight: normal; opacity: .7; }
-  footer { position: fixed; bottom: 12px; right: 16px; }
+  footer { position: fixed; bottom: calc(4px + env(safe-area-inset-bottom, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); }
 </style>
 </head>
 <body>
@@ -34,7 +41,11 @@
       <textarea id="context" rows="1" placeholder="context"></textarea>
       <textarea id="action" rows="1" placeholder="what I'm doing about it"></textarea>
       <input id="when" type="datetime-local">
-      <span class="hint" id="save">save · ⌘↵</span>
+      <div class="row">
+        <span class="hint" id="save">save · ⌘↵</span>
+        <span class="hint edit-only" id="cancel">cancel</span>
+        <span class="hint edit-only" id="del">delete</span>
+      </div>
     </div>
   </form>
   <ol id="list"></ol>
@@ -42,92 +53,144 @@
 <footer><span class="hint" id="sync"></span></footer>
 
 <script>
+{
+const SYNC = true; // Google Sheet sync (needs apps-script/Code.gs deployed)
 const $ = id => document.getElementById(id);
-const KEY = 'log.entries', URL_KEY = 'log.sheet';
-let entries = JSON.parse(localStorage.getItem(KEY) || '[]');
-let sheet = localStorage.getItem(URL_KEY) || '';
+const KEY = 'log.entries', DEL_KEY = 'log.deleted', URL_KEY = 'log.sheet';
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+let entries = load(KEY, []);
+let deleted = load(DEL_KEY, []);   // ids deleted locally, not yet removed from the sheet
+let sheet = SYNC ? load(URL_KEY, '') : '';
+let editing = null;
+const persist = () => { store(KEY, entries); store(DEL_KEY, deleted); };
 
 const pad = n => String(n).padStart(2, '0');
-const localNow = (d = new Date()) =>
-  `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const persist = () => localStorage.setItem(KEY, JSON.stringify(entries));
-const esc = s => String(s || '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toLocal = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const esc = s => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2);
+const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
 
 function render() {
   const fmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   $('list').innerHTML = [...entries].sort((a, b) => b.when.localeCompare(a.when)).map(e => `
-    <li>
+    <li data-id="${esc(e.id)}" class="${e.id === editing ? 'editing' : ''}">
       <time>${fmt.format(new Date(e.when))}${sheet && e.synced === false ? ' ·' : ''}</time>
       <p>${esc(e.thoughts)}</p>
       ${e.context ? `<p class="sub"><b>context</b> ${esc(e.context)}</p>` : ''}
       ${e.action ? `<p class="sub"><b>doing</b> ${esc(e.action)}</p>` : ''}
     </li>`).join('');
-  $('sync').textContent = sheet ? 'sheet' : 'local';
+  $('sync').textContent = SYNC ? (sheet ? 'sheet' : 'local') : '';
 }
 
-// grow textareas with content
-document.querySelectorAll('textarea').forEach(t => t.addEventListener('input', () => {
-  t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px';
-}));
+function clearForm() {
+  editing = null;
+  $('f').reset();
+  $('f').classList.remove('open', 'editing');
+  $('del').classList.remove('armed'); $('del').textContent = 'delete';
+  document.querySelectorAll('textarea').forEach(t => t.style.height = '');
+  render();
+}
 
-$('thoughts').addEventListener('input', e => {
-  const open = e.target.value.trim() !== '';
-  if (open && !$('f').classList.contains('open')) $('when').value = localNow();
-  $('f').classList.toggle('open', open);
-});
+function startEdit(id) {
+  const e = entries.find(e => e.id === id);
+  if (!e) return;
+  editing = id;
+  $('thoughts').value = e.thoughts;
+  $('context').value = e.context || '';
+  $('action').value = e.action || '';
+  $('when').value = toLocal(new Date(e.when));
+  $('f').classList.add('open', 'editing');
+  document.querySelectorAll('textarea').forEach(grow);
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  $('thoughts').focus({ preventScroll: true });
+}
 
 function save() {
   const thoughts = $('thoughts').value.trim();
   if (!thoughts) return;
-  entries.push({
-    id: crypto.randomUUID(),
+  const data = {
     when: new Date($('when').value || Date.now()).toISOString(),
-    thoughts,
-    context: $('context').value.trim(),
-    action: $('action').value.trim(),
-    synced: false,
-  });
-  persist();
-  $('f').reset(); $('f').classList.remove('open');
-  document.querySelectorAll('textarea').forEach(t => t.style.height = '');
-  render(); sync();
+    thoughts, context: $('context').value.trim(), action: $('action').value.trim(), synced: false,
+  };
+  const e = editing && entries.find(e => e.id === editing);
+  e ? Object.assign(e, data) : entries.push({ id: uid(), ...data });
+  persist(); clearForm(); sync();
 }
+
+function del() {
+  if (!$('del').classList.contains('armed')) {   // first tap arms, second tap deletes
+    $('del').classList.add('armed'); $('del').textContent = 'really delete?';
+    return;
+  }
+  entries = entries.filter(e => e.id !== editing);
+  deleted.push(editing);
+  persist(); clearForm(); sync();
+}
+
+document.querySelectorAll('textarea').forEach(t => t.addEventListener('input', () => grow(t)));
+$('thoughts').addEventListener('input', e => {
+  if (editing) return;
+  const open = e.target.value.trim() !== '';
+  if (open && !$('f').classList.contains('open')) $('when').value = toLocal();
+  $('f').classList.toggle('open', open);
+});
+$('list').addEventListener('click', e => { const li = e.target.closest('li'); if (li) startEdit(li.dataset.id); });
 $('save').addEventListener('click', save);
+$('cancel').addEventListener('click', clearForm);
+$('del').addEventListener('click', del);
+$('f').addEventListener('submit', e => e.preventDefault());
 $('f').addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
+  if (e.key === 'Escape' && editing) clearForm();
 });
 
-// Google Sheet sync (optional): push unsynced entries, then pull everything.
+// Google Sheet sync: push local changes, then take the sheet as the source of truth.
+let syncing = false;
 async function sync() {
-  if (!sheet) return;
+  if (!sheet || syncing) return;
+  syncing = true;
   try {
+    const post = async body => {
+      const r = await fetch(sheet, { method: 'POST', body: JSON.stringify(body) }); // text/plain: no CORS preflight
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'save failed');
+    };
+    for (const id of [...deleted]) {
+      await post({ op: 'delete', id });
+      deleted = deleted.filter(d => d !== id); persist();
+    }
     for (const e of entries.filter(e => e.synced === false)) {
       const { synced, ...data } = e;
-      const r = await fetch(sheet, { method: 'POST', body: JSON.stringify(data) }); // text/plain: no CORS preflight
-      if ((await r.json()).ok) { e.synced = true; persist(); }
+      await post({ op: 'upsert', ...data });
+      e.synced = true; persist();
     }
     const remote = await (await fetch(sheet)).json();
     if (!Array.isArray(remote)) throw new Error(remote.error || 'bad response');
-    const local = new Map(entries.map(e => [e.id, e]));
-    for (const r of remote) if (!local.has(r.id)) entries.push({ ...r, synced: true });
+    const pending = entries.filter(e => e.synced === false);   // edited while syncing
+    const pendingIds = new Set(pending.map(e => e.id));
+    entries = [...remote.filter(r => !pendingIds.has(r.id) && !deleted.includes(r.id)).map(r => ({ ...r, synced: true })), ...pending];
     persist(); render();
   } catch (err) {
     $('sync').textContent = 'sheet (offline)';
     console.warn(err);
+  } finally {
+    syncing = false;
   }
 }
 
-$('sync').addEventListener('click', () => {
+if (SYNC) $('sync').addEventListener('click', () => {
   const u = prompt('Google Apps Script web app URL (blank = local only)', sheet);
   if (u === null) return;
   sheet = u.trim();
-  sheet ? localStorage.setItem(URL_KEY, sheet) : localStorage.removeItem(URL_KEY);
-  entries.forEach(e => { if (sheet && e.synced === undefined) e.synced = false; });
-  render(); sync();
+  store(URL_KEY, sheet);
+  if (sheet) entries.forEach(e => { if (e.synced === undefined) e.synced = false; });
+  persist(); render(); sync();
 });
 
 render(); sync();
-$('thoughts').focus();
+}
 </script>
 </body>
 </html>

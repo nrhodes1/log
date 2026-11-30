@@ -19,6 +19,12 @@ function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
+// 1-based row number of an entry id, or 0 if absent
+function rowOf_(s, id) {
+  const ids = s.getRange(1, 1, s.getLastRow(), 1).getValues().flat().map(String);
+  return ids.indexOf(String(id)) + 1;
+}
+
 function doGet(e) {
   if (e.parameter.key !== SECRET) return json_({ error: 'bad key' });
   const rows = sheet_().getDataRange().getValues().slice(1);
@@ -32,10 +38,20 @@ function doGet(e) {
 function doPost(e) {
   if (e.parameter.key !== SECRET) return json_({ error: 'bad key' });
   const d = JSON.parse(e.postData.contents);
-  const s = sheet_();
-  const ids = s.getRange(1, 1, s.getLastRow(), 1).getValues().flat().map(String);
-  if (!ids.includes(String(d.id))) {
-    s.appendRow([d.id, new Date(d.when), d.thoughts, d.context, d.action, new Date()]);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const s = sheet_();
+    const row = rowOf_(s, d.id);
+    if (d.op === 'delete') {
+      if (row > 1) s.deleteRow(row);
+    } else {
+      const values = [d.id, new Date(d.when), d.thoughts, d.context, d.action, new Date()];
+      if (row > 1) s.getRange(row, 1, 1, values.length).setValues([values]);
+      else s.appendRow(values);
+    }
+  } finally {
+    lock.releaseLock();
   }
   return json_({ ok: true });
 }
