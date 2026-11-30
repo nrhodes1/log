@@ -105,9 +105,11 @@ const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + '
 
 function render() {
   const fmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-  $('list').innerHTML = [...entries].sort((a, b) => b.when.localeCompare(a.when)).map(e => `
+  // newest first by entry time; same minute -> the one added later goes first
+  const sorted = entries.map((e, i) => [e, Date.parse(isoOf(e.when)), i]).sort((x, y) => y[1] - x[1] || y[2] - x[2]).map(x => x[0]);
+  $('list').innerHTML = sorted.map(e => `
     <li data-id="${esc(e.id)}" class="${e.id === editing ? 'editing' : ''}">
-      <time>${fmt.format(new Date(e.when))}${sheet && e.synced === false ? ' ·' : ''}</time>
+      <time>${fmt.format(new Date(isoOf(e.when)))}${sheet && e.synced === false ? ' ·' : ''}</time>
       <p>${esc(e.thoughts)}</p>
       ${e.context ? `<p class="sub"><b>context</b> ${esc(e.context)}</p>` : ''}
       ${e.action ? `<p class="sub"><b>doing</b> ${esc(e.action)}</p>` : ''}
