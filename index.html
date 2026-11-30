@@ -17,7 +17,15 @@
   #thoughts { font-size: 1.25rem; min-height: 2em; }
   #more { display: grid; gap: .5rem; margin-top: .75rem; overflow: hidden; max-height: 0; opacity: 0; transition: .25s; }
   form.open #more { max-height: 20rem; opacity: 1; }
-  #when { color: var(--dim); font-size: .875rem; width: auto; }
+  #when { display: block; color: var(--dim); font-size: .8rem; width: max-content; height: 1.5em; margin-bottom: 1rem; opacity: 0; visibility: hidden; transition: opacity .25s; }
+  #when::-webkit-datetime-edit { padding: 0; }
+  #when::-webkit-calendar-picker-indicator { opacity: .5; margin-left: .25rem; }
+  form.open #when { opacity: 1; visibility: visible; }
+  #lock { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 1; }
+  #code { width: 6ch; padding-block: .75rem; text-align: center; font-size: 1.5rem; letter-spacing: .5em; padding-left: .5em; border-bottom: 1px solid var(--line); }
+  #code.wrong { animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  .locked main, .locked footer { display: none; }
   .row { display: flex; gap: 1.25rem; }
   .hint { color: var(--dim); font-size: .8rem; cursor: pointer; user-select: none; padding: .5rem 0; }
   .hint:hover { color: var(--fg); }
@@ -34,13 +42,15 @@
 </style>
 </head>
 <body>
+<div id="app" class="locked">
+<div id="lock"><input id="code" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="code"></div>
 <main>
   <form id="f" autocomplete="off">
+    <input id="when" type="datetime-local" tabindex="-1">
     <textarea id="thoughts" rows="1" placeholder="what's on your mind"></textarea>
     <div id="more">
       <textarea id="context" rows="1" placeholder="context"></textarea>
       <textarea id="action" rows="1" placeholder="what I'm doing about it"></textarea>
-      <input id="when" type="datetime-local">
       <div class="row">
         <span class="hint" id="save">save · ⌘↵</span>
         <span class="hint edit-only" id="cancel">cancel</span>
@@ -51,6 +61,7 @@
   <ol id="list"></ol>
 </main>
 <footer><span class="hint" id="sync"></span></footer>
+</div>
 
 <script>
 {
@@ -189,7 +200,22 @@ if (SYNC) $('sync').addEventListener('click', () => {
   persist(); render(); sync();
 });
 
-render(); sync();
+// Passcode gate. Only hides the page: the code is visible in the source, so it is
+// a privacy screen, not encryption.
+const CODE = '0000';
+const unlock = () => { $('app').classList.remove('locked'); $('lock').remove(); render(); sync(); };
+let unlocked = false;
+try { unlocked = sessionStorage.getItem('log.unlocked') === '1'; } catch {}
+if (unlocked) unlock();
+else {
+  $('code').focus();
+  $('code').addEventListener('input', e => {
+    const v = e.target.value;
+    if (v.length < CODE.length) return;
+    if (v === CODE) { try { sessionStorage.setItem('log.unlocked', '1'); } catch {} unlock(); }
+    else { e.target.value = ''; e.target.classList.remove('wrong'); void e.target.offsetWidth; e.target.classList.add('wrong'); }
+  });
+}
 }
 </script>
 </body>

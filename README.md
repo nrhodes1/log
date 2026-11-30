@@ -1,7 +1,7 @@
 # log
 
 A minimal journal. Open `index.html`, start typing — the rest of the entry appears.
-`⌘/Ctrl + Enter` saves. Tap an entry to edit or delete it. Entries are kept in the browser and, optionally, a Google Sheet.
+Unlock with the code (`CODE` in `index.html`, default `0000`). `⌘/Ctrl + Enter` saves. Tap an entry to edit or delete it. Entries are kept in the browser and, optionally, a Google Sheet.
 
 ## Google Sheet sync (optional)
 
